@@ -775,6 +775,21 @@ def test_day0_heatmap_and_feature_heatmap_are_generated(fake_analysis_dir, tmp_p
     feature_heatmap = figures[_RENDER_ORDER.index("F22_cluster_feature_heatmap.png")].axes[0]
     assert len(feature_heatmap.images) == 1
     assert feature_heatmap.images[0].get_array().shape == (3, 9)
+    assert "log(area)" in [tick.get_text() for tick in feature_heatmap.get_xticklabels()]
+
+
+def test_feature_heatmap_derives_log_area_from_area(fake_analysis_dir, tmp_path, monkeypatch):
+    """兼容未开启 --log-area 的旧 Stage2 产物，F22 仍包含 log(area)。"""
+    features_path = fake_analysis_dir / "features" / "all_features.csv"
+    features = pd.read_csv(features_path).drop(columns=["log_area"])
+    features.to_csv(features_path, index=False)
+
+    with _spy_figures(monkeypatch) as figures:
+        figs.render_static(fake_analysis_dir, outdir=tmp_path)
+
+    axis = figures[_RENDER_ORDER.index("F22_cluster_feature_heatmap.png")].axes[0]
+    assert axis.images[0].get_array().shape == (3, 9)
+    assert "log(area)" in [tick.get_text() for tick in axis.get_xticklabels()]
 
 
 def test_ecdf_and_raincloud_figures_are_generated(fake_analysis_dir, tmp_path, monkeypatch):
@@ -795,6 +810,9 @@ def test_ecdf_and_raincloud_figures_are_generated(fake_analysis_dir, tmp_path, m
         figure = figures[_RENDER_ORDER.index(name)]
         assert len(figure.axes) == 3
         assert sum(len(axis.collections) for axis in figure.axes) > 0
+    f26_axes = figures[_RENDER_ORDER.index("F26_raincloud_log_area.png")].axes
+    assert all(axis.yaxis_inverted() for axis in f26_axes)
+    assert [tick.get_text() for tick in f26_axes[0].get_yticklabels()] == ["day0", "day3", "day5"]
 
 
 @pytest.mark.parametrize(("n_fovs", "expected"), [(1, (1, 1)), (6, (6, 1)), (7, (6, 2)), (53, (6, 9))])

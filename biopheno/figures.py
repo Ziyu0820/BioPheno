@@ -2199,11 +2199,19 @@ def _plot_umap_centroid_trajectories(path: Path, frame: pd.DataFrame) -> Path:
 
 def _plot_cluster_feature_heatmap(path: Path, frame: pd.DataFrame, all_features: pd.DataFrame) -> Path:
     """簇 × 可解释原始特征：列内标准化配色，单元格保留原始均值。"""
+    feature_table = all_features.copy()
+    if "log_area" not in feature_table.columns and "area" in feature_table.columns:
+        area = pd.to_numeric(feature_table["area"], errors="coerce").to_numpy(dtype=np.float64)
+        log_area = np.full(len(area), np.nan, dtype=np.float64)
+        valid = np.isfinite(area) & (area > 0.0)
+        log_area[valid] = np.log(area[valid])
+        feature_table["log_area"] = log_area
     candidates = (
         "area", "log_area", "moment_eccentricity", "solidity", "extent", "perimeter",
         "major_minor_axis_ratio", "mean_intensity", "stddev_intensity",
     )
-    columns = [column for column in candidates if column in all_features.columns]
+    columns = [column for column in candidates if column in feature_table.columns]
+    labels = ["log(area)" if column == "log_area" else column for column in columns]
     if not columns:
         _fail("Stage2 的 all_features.csv 中没有可解释特征热图所需的任何白名单列")
     clusters = frame["cluster"].to_numpy(dtype=np.int64)
@@ -2211,7 +2219,7 @@ def _plot_cluster_feature_heatmap(path: Path, frame: pd.DataFrame, all_features:
     raw = np.full((len(cluster_ids), len(columns)), np.nan, dtype=np.float64)
     normalised = np.full_like(raw, np.nan)
     for row, cluster in enumerate(cluster_ids):
-        sample = all_features.loc[clusters == cluster, columns].apply(pd.to_numeric, errors="coerce")
+        sample = feature_table.loc[clusters == cluster, columns].apply(pd.to_numeric, errors="coerce")
         raw[row] = sample.mean(axis=0, skipna=True).to_numpy(dtype=np.float64)
     for column in range(raw.shape[1]):
         finite = raw[:, column][np.isfinite(raw[:, column])]
@@ -2226,7 +2234,7 @@ def _plot_cluster_feature_heatmap(path: Path, frame: pd.DataFrame, all_features:
         image = ax.imshow(
             np.ma.masked_invalid(normalised), cmap="coolwarm", vmin=-limit, vmax=limit, aspect="auto"
         )
-        ax.set_xticks(np.arange(len(columns)), columns, rotation=45, ha="right", fontsize=8)
+        ax.set_xticks(np.arange(len(columns)), labels, rotation=45, ha="right", fontsize=8)
         ax.set_yticks(np.arange(len(cluster_ids)), [f"簇 {cluster}" for cluster in cluster_ids])
         for row in range(raw.shape[0]):
             for column in range(raw.shape[1]):
@@ -2305,7 +2313,15 @@ def _plot_ecdf(path: Path, frame: pd.DataFrame, features: pd.DataFrame, column: 
     return path
 
 
-def _plot_raincloud(path: Path, frame: pd.DataFrame, features: pd.DataFrame, column: str, label: str) -> Path:
+def _plot_raincloud(
+    path: Path,
+    frame: pd.DataFrame,
+    features: pd.DataFrame,
+    column: str,
+    label: str,
+    *,
+    top_day_first: bool = False,
+) -> Path:
     samples, source_note, days, fovs = _finite_distribution_samples(frame, features, column)
     all_values = np.concatenate(
         [sample for by_day in samples.values() for sample in by_day.values() if sample.size]
@@ -2347,6 +2363,8 @@ def _plot_raincloud(path: Path, frame: pd.DataFrame, features: pd.DataFrame, col
             ax.set_xlim(low, high)
             ax.set_ylabel(fov, fontsize=8)
             ax.grid(axis="x", alpha=0.2, linewidth=0.35)
+            if top_day_first:
+                ax.invert_yaxis()
         for ax in axes[len(fovs):]:
             ax.set_visible(False)
         axes[len(fovs) - 1].set_xlabel(label, fontsize=8)
@@ -2622,7 +2640,9 @@ def _plot_f25(path: Path, frame: pd.DataFrame, features: pd.DataFrame) -> Path:
 
 
 def _plot_f26(path: Path, frame: pd.DataFrame, features: pd.DataFrame) -> Path:
-    return _plot_raincloud(path, frame, features, _LOG_AREA_FEATURE, "log(area)")
+    return _plot_raincloud(
+        path, frame, features, _LOG_AREA_FEATURE, "log(area)", top_day_first=True
+    )
 
 
 def _plot_f27(path: Path, frame: pd.DataFrame, features: pd.DataFrame) -> Path:
