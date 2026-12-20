@@ -656,6 +656,27 @@ def test_staged_write_replaces_only_after_every_render_succeeds(tmp_path):
     assert not list(out.glob(".tmp-*"))
 
 
+def test_staged_write_rejects_duplicate_names(tmp_path):
+    """重复目标名会让同一个临时文件被换名两次；应在落盘前直接报错。"""
+    out = tmp_path / "figures"
+
+    def render(path):
+        path.write_bytes(b"new")
+
+    with pytest.raises(ValueError, match="重复文件名"):
+        figs._stage_and_replace(out, ("a.png", "a.png"), (render, render))
+    assert not list(out.glob(".tmp-*"))
+
+
+def test_staged_write_rejects_renderer_without_output(tmp_path):
+    """渲染器正常返回但没写临时文件时，不能让 replace 在后续阶段再给出模糊的 FileNotFoundError。"""
+    out = tmp_path / "figures"
+
+    with pytest.raises(ValueError, match="没有产出临时文件"):
+        figs._stage_and_replace(out, ("a.png",), (lambda _path: None,))
+    assert not list(out.glob(".tmp-*"))
+
+
 # —— F7 ——
 
 

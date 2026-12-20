@@ -451,12 +451,22 @@ def _stage_and_replace(out: Path, names: Sequence[str], renderers: Sequence[Call
     """
     if len(names) != len(renderers):
         _fail(f"图名清单有 {len(names)} 个、渲染器有 {len(renderers)} 个：两者必须一一对应")
+    if len(set(names)) != len(names):
+        seen: set[str] = set()
+        duplicates: set[str] = set()
+        for name in names:
+            if name in seen:
+                duplicates.add(name)
+            seen.add(name)
+        _fail(f"图名清单包含重复文件名：{', '.join(sorted(duplicates))}")
     out.mkdir(parents=True, exist_ok=True)
     staged: list[tuple[Path, Path]] = []
     try:
         for name, render in zip(names, renderers):
             temporary = out / f"{_TMP_PREFIX}{name}"
             render(temporary)
+            if not temporary.is_file():
+                _fail(f"渲染器没有产出临时文件：{temporary}")
             staged.append((temporary, out / name))
         for temporary, final in staged:
             temporary.replace(final)
